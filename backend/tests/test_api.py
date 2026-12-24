@@ -7,6 +7,11 @@ from app.main import create_app
 from tests.factories import day_request, flexible_stop, fixed_stop, instant, location
 
 
+class _FailingProvider:
+    def matrix(self, locations: object) -> list[list[int]]:
+        raise RuntimeError("map request failed")
+
+
 def _client() -> TestClient:
     return TestClient(create_app())
 
@@ -74,3 +79,92 @@ def test_health_still_reports_fake_provider() -> None:
     response = _client().get("/api/health")
     assert response.status_code == 200
     assert response.json() == {"status": "ok", "provider": "fake"}
+
+
+def test_plan_endpoint_rejects_midnight_crossing() -> None:
+    payload = _acceptance_payload()
+    payload["end_time"] = "2026-12-24T00:30:00-05:00"
+    response = _client().post("/api/plan", json=payload)
+    assert response.status_code == 422
+    assert response.json()["error"]["code"] == "MIDNIGHT_CROSSING"
+
+
+def test_plan_endpoint_rejects_too_many_flexible_stops() -> None:
+    stops = [
+        flexible_stop(f"flex-{index}", f"Stop {index}", lat=40.7 + index / 1000)
+        for index in range(9)
+    ]
+    response = _client().post("/api/plan", json=day_request(stops).model_dump(mode="json"))
+    assert response.status_code == 422
+    assert response.json()["error"]["code"] == "LIMIT_EXCEEDED"
+
+
+def test_plan_endpoint_maps_failed_map_request() -> None:
+    application = create_app()
+    application.state.travel_time_provider = _FailingProvider()
+    response = TestClient(application).post("/api/plan", json=_acceptance_payload())
+    assert response.status_code == 502
+    assert response.json()["error"]["code"] == "PROVIDER_FAILURE"
+
+
+def test_plan_endpoint_rejects_invalid_body() -> None:
+    response = _client().post("/api/plan", json={"date": "2026-12-23"})
+    assert response.status_code == 422
+    assert response.json()["error"]["code"] == "VALIDATION_ERROR"
+
+
+def test_plan_endpoint_rejects_duplicate_stop_ids() -> None:
+    stops = [
+        flexible_stop("same", "One", lat=40.71),
+        flexible_stop("same", "Two", lat=40.72),
+    ]
+    response = _client().post("/api/plan", json=day_request(stops).model_dump(mode="json"))
+    assert response.status_code == 422
+    assert response.json()["error"]["code"] == "VALIDATION_ERROR"
+
+
+def test_replan_endpoint_rejects_missing_current_coordinates() -> None:
+    client = _client()
+    payload = _acceptance_payload()
+    previous = client.post("/api/plan", json=payload).json()
+    response = client.post(
+        "/api/replan",
+        json={
+            "day": payload,
+            "current_location": {"label": "Now", "address": "Unknown", "lat": None, "lng": None},
+            "now": instant(8, 30).isoformat(),
+            "previous_plan": previous,
+        },
+    )
+    assert response.status_code == 422
+    assert response.json()["error"]["code"] == "MISSING_COORDINATES"
+
+
+def test_replan_endpoint_maps_failed_map_request() -> None:
+    application = create_app()
+    client = TestClient(application)
+    payload = _acceptance_payload()
+    previous = client.post("/api/plan", json=payload).json()
+    application.state.travel_time_provider = _FailingProvider()
+    response = client.post(
+        "/api/replan",
+        json={
+            "day": payload,
+            "current_location": location("Home", lat=40.7000, lng=-74.0100).model_dump(mode="json"),
+            "now": instant(8, 30).isoformat(),
+            "previous_plan": previous,
+        },
+    )
+    assert response.status_code == 502
+    assert response.json()["error"]["code"] == "PROVIDER_FAILURE"
+
+
+def test_plan_endpoint_reports_overlapping_fixed_stops() -> None:
+    morning = fixed_stop("morning", "Morning client", 10, duration_min=60)
+    overlap = fixed_stop("overlap", "Overlapping client", 10, duration_min=60, lat=40.7600)
+    overlap.fixed_start = instant(10, 30)
+    payload = day_request([morning, overlap]).model_dump(mode="json")
+    response = _client().post("/api/plan", json=payload)
+    assert response.status_code == 200
+    codes = {warning["code"] for warning in response.json()["warnings"]}
+    assert "FIXED_OVERLAP" in codes

@@ -1,4 +1,16 @@
-from app.domain.models import DayRequest, ReplanRequest, Stop, StopPriority, StopStatus, UnscheduledReason
+import pytest
+
+from app.domain.errors import DomainError
+from app.domain.models import (
+    DayRequest,
+    Location,
+    ReplanRequest,
+    Stop,
+    StopPriority,
+    StopStatus,
+    UnscheduledReason,
+    WarningCode,
+)
 from app.domain.planner import plan_day
 from app.domain.replan import replan_day
 from app.providers.fake import FakeProvider
@@ -87,7 +99,46 @@ def test_replan_drops_optional_before_must() -> None:
     dropped = {change.stop_id for change in response.changes.dropped}
     assert "must-errand" in scheduled
     assert "optional-errand" in dropped
-    assert response.changes.dropped[0].reason in {
-        UnscheduledReason.DOES_NOT_FIT,
-        UnscheduledReason.DROPPED_ON_REPLAN,
-    }
+    assert response.changes.dropped[0].reason == UnscheduledReason.DROPPED_ON_REPLAN
+
+
+def test_replan_late_fixed_stop_emits_fixed_late_warning() -> None:
+    day, pharmacy, _client = _acceptance_day()
+    previous = plan_day(day, FakeProvider())
+    pharmacy.status = StopStatus.DONE
+    request = ReplanRequest(
+        day=day,
+        current_location=pharmacy.location,
+        now=instant(10, 20),
+        previous_plan=previous,
+    )
+    response = replan_day(request, FakeProvider())
+    assert any(warning.code == WarningCode.FIXED_LATE for warning in response.plan.warnings)
+
+
+def test_replan_rejects_now_at_or_after_end_time() -> None:
+    day, pharmacy, _client = _acceptance_day()
+    previous = plan_day(day, FakeProvider())
+    request = ReplanRequest(
+        day=day,
+        current_location=pharmacy.location,
+        now=instant(18),
+        previous_plan=previous,
+    )
+    with pytest.raises(DomainError) as exc:
+        replan_day(request, FakeProvider())
+    assert exc.value.code == "VALIDATION_ERROR"
+
+
+def test_replan_rejects_missing_current_coordinates() -> None:
+    day, pharmacy, _client = _acceptance_day()
+    previous = plan_day(day, FakeProvider())
+    request = ReplanRequest(
+        day=day,
+        current_location=Location(label="Now", address="Unknown"),
+        now=instant(8, 30),
+        previous_plan=previous,
+    )
+    with pytest.raises(DomainError) as exc:
+        replan_day(request, FakeProvider())
+    assert exc.value.code == "MISSING_COORDINATES"

@@ -3,8 +3,10 @@ from datetime import datetime, timedelta, timezone
 import pytest
 
 from app.domain.errors import DomainError
-from app.domain.models import Location, StopKind
-from app.domain.validation import validate_day_request
+from app.domain.models import Location, ReplanRequest, StopKind
+from app.domain.planner import plan_day
+from app.domain.validation import validate_day_request, validate_replan_request
+from app.providers.fake import FakeProvider
 from tests.factories import day_request, flexible_stop, fixed_stop, instant, location
 
 
@@ -87,6 +89,28 @@ def test_rejects_fixed_start_on_another_local_day() -> None:
     stop.fixed_start = datetime(2026, 12, 24, 10, 0, tzinfo=timezone(timedelta(hours=-5)))
     with pytest.raises(DomainError) as exc:
         validate_day_request(day_request([stop]))
+    assert exc.value.code == "MIDNIGHT_CROSSING"
+
+
+def test_rejects_start_time_on_another_local_day() -> None:
+    request = day_request()
+    request.start_time = datetime(2026, 12, 22, 23, 30, tzinfo=timezone(timedelta(hours=-5)))
+    with pytest.raises(DomainError) as exc:
+        validate_day_request(request)
+    assert exc.value.code == "MIDNIGHT_CROSSING"
+
+
+def test_replan_rejects_now_on_another_local_day() -> None:
+    day = day_request([flexible_stop("rx", "Pharmacy")])
+    previous = plan_day(day, FakeProvider())
+    request = ReplanRequest(
+        day=day,
+        current_location=location("Home", lat=40.7000, lng=-74.0100),
+        now=datetime(2026, 12, 24, 8, 0, tzinfo=timezone(timedelta(hours=-5))),
+        previous_plan=previous,
+    )
+    with pytest.raises(DomainError) as exc:
+        validate_replan_request(request)
     assert exc.value.code == "MIDNIGHT_CROSSING"
 
 

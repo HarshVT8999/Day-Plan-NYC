@@ -1,7 +1,13 @@
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import date, datetime, timezone
 
-from app.domain.clock import add_minutes, ceil_minutes, minutes_between, reject_if_crosses_midnight
+from app.domain.clock import (
+    add_minutes,
+    ceil_minutes,
+    day_bounds,
+    minutes_between,
+    reject_if_crosses_midnight,
+)
 from app.domain.models import (
     DayRequest,
     PlanItem,
@@ -71,78 +77,137 @@ def simulate_sequence(
 
 @dataclass(frozen=True)
 class LightState:
-    time: datetime
+    time: float
     location_index: int
     drive_min: int
     late_fixed: bool
 
 
+@dataclass(frozen=True)
+class SearchClock:
+    date: date
+    timezone: str
+    day_start: float
+    day_end: float
+    end_time: float
+    buffer_s: int
+    return_to_start: bool
+
+    @classmethod
+    def from_day(cls, day: DayRequest) -> "SearchClock":
+        day_start, day_end = day_bounds(day.date, day.timezone)
+        return cls(
+            date=day.date,
+            timezone=day.timezone,
+            day_start=day_start,
+            day_end=day_end,
+            end_time=day.end_time.timestamp(),
+            buffer_s=day.buffer_min * 60,
+            return_to_start=day.return_to_start,
+        )
+
+    def reject_midnight(self, *stamps: float) -> None:
+        for stamp in stamps:
+            if stamp < self.day_start or stamp >= self.day_end:
+                reject_if_crosses_midnight(
+                    datetime.fromtimestamp(stamp, tz=timezone.utc),
+                    self.date,
+                    self.timezone,
+                    "plan",
+                )
+
+
+@dataclass(frozen=True)
+class SearchStop:
+    stop: Stop
+    location_index: int
+    duration_s: int
+    fixed_start: float | None
+    window_start: float | None
+    window_end: float | None
+
+    @classmethod
+    def from_stop(cls, stop: Stop, location_index: int) -> "SearchStop":
+        return cls(
+            stop=stop,
+            location_index=location_index,
+            duration_s=stop.duration_min * 60,
+            fixed_start=None if stop.fixed_start is None else stop.fixed_start.timestamp(),
+            window_start=None if stop.window_start is None else stop.window_start.timestamp(),
+            window_end=None if stop.window_end is None else stop.window_end.timestamp(),
+        )
+
+
 def try_advance(
-    day: DayRequest,
-    stop: Stop,
-    location_index: int,
+    clock: SearchClock,
+    search_stop: SearchStop,
     state: LightState,
     matrix: DriveMatrix,
 ) -> LightState | None:
-    drive_min = matrix.minutes(state.location_index, location_index)
+    stop = search_stop.stop
+    drive_min = matrix.minutes(state.location_index, search_stop.location_index)
+    drive_s = drive_min * 60
     if stop.kind is StopKind.FIXED:
-        if stop.fixed_start is None:
+        if search_stop.fixed_start is None:
             return None
-        ideal_leave = add_minutes(stop.fixed_start, -(day.buffer_min + drive_min))
+        ideal_leave = search_stop.fixed_start - clock.buffer_s - drive_s
         if state.time <= ideal_leave:
             leave_by = ideal_leave
-            arrive_at = add_minutes(leave_by, drive_min)
-            start_at = stop.fixed_start
+            arrive_at = leave_by + drive_s
+            start_at = search_stop.fixed_start
             late = False
         else:
             leave_by = state.time
-            arrive_at = add_minutes(leave_by, drive_min)
-            buffered_arrival = add_minutes(arrive_at, day.buffer_min)
-            start_at = buffered_arrival if buffered_arrival > stop.fixed_start else stop.fixed_start
-            late = start_at > stop.fixed_start
-        end_at = add_minutes(start_at, stop.duration_min)
-        _reject_midnight_times(day, leave_by, arrive_at, start_at, end_at)
-        if end_at > day.end_time:
+            arrive_at = leave_by + drive_s
+            buffered_arrival = arrive_at + clock.buffer_s
+            start_at = (
+                buffered_arrival
+                if buffered_arrival > search_stop.fixed_start
+                else search_stop.fixed_start
+            )
+            late = start_at > search_stop.fixed_start
+        end_at = start_at + search_stop.duration_s
+        clock.reject_midnight(leave_by, arrive_at, start_at, end_at)
+        if end_at > clock.end_time:
             return None
         return LightState(
             time=end_at,
-            location_index=location_index,
+            location_index=search_stop.location_index,
             drive_min=state.drive_min + drive_min,
             late_fixed=state.late_fixed or late,
         )
 
     leave_by = state.time
-    arrive_at = add_minutes(leave_by, drive_min)
-    start_at = add_minutes(arrive_at, day.buffer_min)
-    if stop.window_start is not None and start_at < stop.window_start:
-        start_at = stop.window_start
-    end_at = add_minutes(start_at, stop.duration_min)
-    _reject_midnight_times(day, leave_by, arrive_at, start_at, end_at)
-    if stop.window_end is not None and end_at > stop.window_end:
+    arrive_at = leave_by + drive_s
+    start_at = arrive_at + clock.buffer_s
+    if search_stop.window_start is not None and start_at < search_stop.window_start:
+        start_at = search_stop.window_start
+    end_at = start_at + search_stop.duration_s
+    clock.reject_midnight(leave_by, arrive_at, start_at, end_at)
+    if search_stop.window_end is not None and end_at > search_stop.window_end:
         return None
-    if end_at > day.end_time:
+    if end_at > clock.end_time:
         return None
     return LightState(
         time=end_at,
-        location_index=location_index,
+        location_index=search_stop.location_index,
         drive_min=state.drive_min + drive_min,
         late_fixed=state.late_fixed,
     )
 
 
 def light_finish(
-    day: DayRequest,
+    clock: SearchClock,
     state: LightState,
     matrix: DriveMatrix,
-) -> tuple[datetime, int] | None:
-    if not day.return_to_start:
-        finish_at = state.time
-        _reject_midnight_times(day, finish_at)
-        return finish_at, state.drive_min
+) -> tuple[float, int] | None:
+    if not clock.return_to_start:
+        clock.reject_midnight(state.time)
+        return state.time, state.drive_min
     drive_min = matrix.minutes(state.location_index, 0)
-    arrive_at = add_minutes(state.time, drive_min)
-    _reject_midnight_times(day, state.time, arrive_at)
-    if arrive_at > day.end_time:
+    arrive_at = state.time + drive_min * 60
+    clock.reject_midnight(state.time, arrive_at)
+    if arrive_at > clock.end_time:
         return None
     return arrive_at, state.drive_min + drive_min
 

@@ -63,14 +63,15 @@ def _diff_plans(request: ReplanRequest, plan: Plan) -> ChangeSet:
         if stop_id in current_items or stop_id in done_ids:
             continue
         missed = unscheduled.get(stop_id)
+        title = stops[stop_id].title if stop_id in stops else previous.stop_id
         dropped.append(
             DroppedChange(
                 stop_id=stop_id,
-                reason=missed.reason if missed is not None else UnscheduledReason.DROPPED_ON_REPLAN,
+                reason=UnscheduledReason.DROPPED_ON_REPLAN,
                 message=(
                     missed.message
                     if missed is not None
-                    else f"{previous.stop_id} was dropped during replan."
+                    else f"{title} was dropped during replan."
                 ),
             )
         )

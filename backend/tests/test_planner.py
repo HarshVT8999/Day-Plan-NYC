@@ -1,4 +1,5 @@
 import time
+from collections.abc import Sequence
 
 import pytest
 
@@ -240,6 +241,113 @@ def test_done_stops_are_ignored() -> None:
     assert [item.stop_id for item in plan.items] == ["client"]
 
 
+def test_same_location_has_zero_drive_and_still_applies_buffer() -> None:
+    pharmacy = flexible_stop("pharmacy", "Pharmacy", duration_min=15, lat=40.7000, lng=-74.0100)
+    plan = plan_day(day_request([pharmacy]), FakeProvider())
+    item = plan.items[0]
+    assert item.drive_min == 0
+    assert item.arrive_at == instant(8)
+    assert item.start_at == instant(8, 5)
+    assert item.leave_by == instant(8)
+
+
+def test_wait_before_fixed_warning_is_emitted() -> None:
+    pharmacy = flexible_stop("pharmacy", "Pharmacy", duration_min=15)
+    client = fixed_stop("client", "Client visit", 10, duration_min=60)
+    plan = plan_day(day_request([pharmacy, client]), FakeProvider())
+    assert any(warning.code == WarningCode.WAIT_BEFORE_FIXED for warning in plan.warnings)
+
+
+def test_window_start_delays_flexible_stop() -> None:
+    pharmacy = flexible_stop("pharmacy", "Pharmacy", duration_min=15)
+    pharmacy.window_start = instant(9)
+    pharmacy.window_end = instant(10)
+    plan = plan_day(day_request([pharmacy]), FakeProvider())
+    item = plan.items[0]
+    assert item.arrive_at == instant(8, 20)
+    assert item.start_at == instant(9)
+    assert item.end_at == instant(9, 15)
+
+
+def test_return_home_at_end_time_is_tight() -> None:
+    pharmacy = flexible_stop("pharmacy", "Pharmacy", duration_min=15)
+    request = day_request([pharmacy])
+    request.return_to_start = True
+    request.end_time = instant(9)
+    plan = plan_day(request, FakeProvider())
+    assert plan.return_leg is not None
+    assert plan.return_leg.arrive_at == instant(9)
+    assert any(warning.code == WarningCode.RETURN_TIGHT for warning in plan.warnings)
+
+
+def test_stop_is_dropped_when_return_home_cannot_finish() -> None:
+    pharmacy = flexible_stop("pharmacy", "Pharmacy", duration_min=15)
+    request = day_request([pharmacy])
+    request.return_to_start = True
+    request.end_time = instant(8, 50)
+    plan = plan_day(request, FakeProvider())
+    assert plan.items == []
+    assert plan.unscheduled[0].reason == UnscheduledReason.DOES_NOT_FIT
+
+
+def test_fixed_stop_that_cannot_finish_is_reported() -> None:
+    client = fixed_stop("client", "Client visit", 10, duration_min=60)
+    request = day_request([client])
+    request.end_time = instant(10, 30)
+    plan = plan_day(request, FakeProvider())
+    assert plan.items == []
+    assert plan.unscheduled[0].stop_id == "client"
+    assert plan.unscheduled[0].reason == UnscheduledReason.CONFLICTS_WITH_FIXED
+
+
+def test_ranking_keeps_more_optional_stops_when_possible() -> None:
+    long_optional = flexible_stop(
+        "opt-c",
+        "Optional C",
+        duration_min=50,
+        priority=StopPriority.OPTIONAL,
+        lat=40.7330,
+    )
+    first = flexible_stop(
+        "opt-a",
+        "Optional A",
+        duration_min=20,
+        priority=StopPriority.OPTIONAL,
+        lat=40.7310,
+    )
+    second = flexible_stop(
+        "opt-b",
+        "Optional B",
+        duration_min=20,
+        priority=StopPriority.OPTIONAL,
+        lat=40.7320,
+    )
+    request = day_request([long_optional, first, second])
+    request.end_time = instant(10, 10)
+    plan = plan_day(request, FakeProvider())
+    assert [item.stop_id for item in plan.items] == ["opt-a", "opt-b"]
+    assert plan.unscheduled[0].stop_id == "opt-c"
+
+
+def test_ranking_prefers_earliest_finish_over_input_order() -> None:
+    slow = flexible_stop("slow", "Slow", duration_min=15, lat=40.7310)
+    fast = flexible_stop("fast", "Fast", duration_min=15, lat=40.7320)
+    request = day_request([slow, fast])
+    provider = LabelMatrixProvider(
+        {
+            ("Home", "Slow"): 40,
+            ("Home", "Fast"): 10,
+            ("Slow", "Fast"): 40,
+            ("Fast", "Slow"): 5,
+            ("Slow", "Home"): 40,
+            ("Fast", "Home"): 10,
+        }
+    )
+    plan = plan_day(request, provider)
+    assert [item.stop_id for item in plan.items] == ["fast", "slow"]
+    assert plan.finish_at < instant(10)
+
+
 def test_full_size_plan_finishes_under_one_second() -> None:
     stops = [
         flexible_stop(f"flex-{index}", f"Stop {index}", duration_min=10, lat=40.7 + index / 1000)
@@ -258,3 +366,32 @@ def test_full_size_plan_finishes_under_one_second() -> None:
     elapsed = time.perf_counter() - started
     assert elapsed < 1
     assert len(plan.items) + len(plan.unscheduled) == 12
+
+
+def test_empty_day_returns_an_empty_plan() -> None:
+    plan = plan_day(day_request([]), FakeProvider())
+    assert plan.items == []
+    assert plan.unscheduled == []
+    assert plan.finish_at == instant(8)
+    assert plan.total_drive_min == 0
+
+
+def test_window_that_cannot_be_met_does_not_fit() -> None:
+    pharmacy = flexible_stop("pharmacy", "Pharmacy", duration_min=15)
+    pharmacy.window_start = instant(8)
+    pharmacy.window_end = instant(8, 30)
+    plan = plan_day(day_request([pharmacy]), FakeProvider())
+    assert plan.items == []
+    assert plan.unscheduled[0].reason == UnscheduledReason.DOES_NOT_FIT
+
+
+def test_drive_minutes_round_up_from_seconds() -> None:
+    class SecondsProvider:
+        def matrix(self, locations: Sequence[Location]) -> list[list[int]]:
+            size = len(locations)
+            return [[0 if row == col else 601 for col in range(size)] for row in range(size)]
+
+    pharmacy = flexible_stop("pharmacy", "Pharmacy", duration_min=15)
+    plan = plan_day(day_request([pharmacy]), SecondsProvider())
+    assert plan.items[0].drive_min == 11
+    assert plan.items[0].arrive_at == instant(8, 11)

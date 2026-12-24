@@ -11,6 +11,8 @@ from app.domain.models import (
 from app.domain.schedule import (
     DriveMatrix,
     LightState,
+    SearchClock,
+    SearchStop,
     SequenceResult,
     light_finish,
     simulate_sequence,
@@ -51,14 +53,18 @@ def search_best_plan(
     flexible = [stop for stop in usable if stop.kind is StopKind.FLEXIBLE]
     stop_indexes = {stop.id: index + 1 for index, stop in enumerate(pending)}
     input_order = {stop.id: index for index, stop in enumerate(day.stops)}
+    clock = SearchClock.from_day(day)
+    search_stops = {
+        stop.id: SearchStop.from_stop(stop, stop_indexes[stop.id]) for stop in pending
+    }
     best: _BestSequence | None = None
-    dominant: dict[tuple[int, int, int, int], tuple[object, int]] = {}
+    dominant: dict[tuple[int, int, int, int], tuple[float, int]] = {}
     full_mask = (1 << len(flexible)) - 1
     stop_priority = {stop.id: stop.priority for stop in pending}
 
     def consider(path: list[Stop], state: LightState, skipped_must: int) -> None:
         nonlocal best
-        finished = light_finish(day, state, matrix)
+        finished = light_finish(clock, state, matrix)
         if finished is None:
             return
         finish_at, drive_min = finished
@@ -105,22 +111,18 @@ def search_best_plan(
 
         if fixed_index < len(fixed):
             next_fixed = fixed[fixed_index]
-            advanced = try_advance(
-                day,
-                next_fixed,
-                stop_indexes[next_fixed.id],
-                state,
-                matrix,
-            )
+            advanced = try_advance(clock, search_stops[next_fixed.id], state, matrix)
             if advanced is not None:
+                path.append(next_fixed)
                 walk(
                     fixed_index + 1,
                     remaining_mask,
-                    path + [next_fixed],
+                    path,
                     advanced,
                     skipped_must,
                     skipped_fixed_mask,
                 )
+                path.pop()
             else:
                 skipped = skipped_must + (1 if next_fixed.priority is StopPriority.MUST else 0)
                 walk(
@@ -138,20 +140,22 @@ def search_best_plan(
             index = bit.bit_length() - 1
             mask ^= bit
             stop = flexible[index]
-            advanced = try_advance(day, stop, stop_indexes[stop.id], state, matrix)
+            advanced = try_advance(clock, search_stops[stop.id], state, matrix)
             if advanced is None:
                 continue
+            path.append(stop)
             walk(
                 fixed_index,
                 remaining_mask ^ bit,
-                path + [stop],
+                path,
                 advanced,
                 skipped_must,
                 skipped_fixed_mask,
             )
+            path.pop()
 
     start = LightState(
-        time=day.start_time,
+        time=day.start_time.timestamp(),
         location_index=0,
         drive_min=0,
         late_fixed=False,
