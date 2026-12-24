@@ -242,7 +242,7 @@ def _place_fixed(
             cursor.warnings.append(
                 Warning(
                     code=WarningCode.WAIT_BEFORE_FIXED,
-                    message=f"Wait until {leave_by.isoformat()} before leaving for {stop.title}.",
+                    message=f"Wait before leaving for {stop.title}.",
                     stop_ids=[stop.id],
                 )
             )
@@ -268,7 +268,7 @@ def _place_fixed(
         cursor.warnings.append(
             Warning(
                 code=code,
-                message=f"{stop.title} cannot start at {stop.fixed_start.isoformat()}.",
+                message=f"{stop.title} cannot start on time.",
                 stop_ids=[stop.id],
             )
         )

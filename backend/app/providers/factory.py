@@ -3,6 +3,7 @@ import os
 from app.domain.errors import DomainError
 from app.domain.travel import TravelTimeProvider
 from app.providers.fake import FakeProvider
+from app.providers.google import GoogleRoutesProvider
 
 DEFAULT_PROVIDER = "fake"
 
@@ -17,10 +18,7 @@ def build_travel_time_provider() -> TravelTimeProvider:
     if name == "fake":
         return FakeProvider()
     if name == "google":
-        raise DomainError(
-            "PROVIDER_FAILURE",
-            "GoogleRoutesProvider is not wired yet.",
-        )
+        return GoogleRoutesProvider(os.environ.get("GOOGLE_MAPS_SERVER_KEY", "").strip())
     raise DomainError(
         "VALIDATION_ERROR",
         "TRAVEL_PROVIDER must be fake or google.",

@@ -1,16 +1,148 @@
 .app-shell {
   max-width: 40rem;
   margin: 0 auto;
-  padding: 1.5rem 1rem 3rem;
-  font-family: system-ui, sans-serif;
+  padding: 1.25rem 1rem 3rem;
 }
 
-.app-shell h1 {
-  margin: 0 0 0.5rem;
-  font-size: 1.75rem;
+.stack {
+  display: grid;
+  gap: 0.85rem;
 }
 
-.app-shell p {
+.eyebrow {
   margin: 0;
-  color: #444;
+  color: #5b6470;
+  font-size: 0.8rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+h1,
+h2,
+h3 {
+  margin: 0;
+}
+
+.muted {
+  color: #5b6470;
+}
+
+label,
+legend {
+  display: grid;
+  gap: 0.35rem;
+  font-size: 0.95rem;
+}
+
+input,
+select,
+button,
+.link-button {
+  font: inherit;
+}
+
+input,
+select {
+  width: 100%;
+  min-height: 2.75rem;
+  padding: 0.55rem 0.7rem;
+  border: 1px solid #c9cdd3;
+  border-radius: 0.7rem;
+  background: #fff;
+}
+
+button,
+.link-button {
+  min-height: 2.85rem;
+  padding: 0.65rem 0.9rem;
+  border: 0;
+  border-radius: 0.8rem;
+  background: #e8edf2;
+  color: #16324f;
+  text-align: center;
+  text-decoration: none;
+}
+
+.primary {
+  background: #16324f;
+  color: #fff;
+}
+
+.ghost {
+  background: transparent;
+  border: 1px solid #c9cdd3;
+}
+
+.card,
+.banner,
+.timeline,
+.pin-list {
+  background: #fff;
+  border-radius: 1rem;
+  padding: 1rem;
+}
+
+.banner.error {
+  background: #fde8e6;
+  color: #8a1c13;
+}
+
+.banner.warn {
+  background: #fff4d6;
+}
+
+.coord-row,
+.section-head {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.75rem;
+  align-items: end;
+}
+
+.section-head {
+  align-items: center;
+}
+
+.check {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+}
+
+.check input {
+  width: auto;
+  min-height: auto;
+}
+
+.timeline,
+.pin-list {
+  list-style: none;
+  margin: 0;
+  display: grid;
+  gap: 0.9rem;
+}
+
+.timeline li,
+.pin-list li {
+  display: grid;
+  gap: 0.2rem;
+}
+
+.leave-by {
+  margin: 0;
+  font-size: 1.6rem;
+  font-weight: 700;
+}
+
+.map-canvas {
+  min-height: 16rem;
+  border-radius: 1rem;
+  overflow: hidden;
+}
+
+@media (max-width: 640px) {
+  .coord-row,
+  .section-head {
+    grid-template-columns: 1fr;
+  }
 }
