@@ -1,4 +1,15 @@
-import type { ApiErrorBody, DayRequest, Plan, ReplanRequest, ReplanResponse } from "./types";
+import type {
+  ApiErrorBody,
+  AuthMethods,
+  CalendarDay,
+  DayRequest,
+  MagicLinkResponse,
+  Plan,
+  ReplanRequest,
+  ReplanResponse,
+  SavedDay,
+  UserAccount,
+} from "./types";
 
 const API_BASE = import.meta.env.VITE_API_BASE ?? "";
 
@@ -15,6 +26,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   let response: Response;
   try {
     response = await fetch(`${API_BASE}${path}`, {
+      credentials: "include",
       headers: { "Content-Type": "application/json" },
       ...init,
     });
@@ -33,6 +45,47 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   return body as T;
 }
 
+export function registerAccount(email: string, password: string): Promise<UserAccount> {
+  return request<UserAccount>("/api/auth/register", {
+    method: "POST",
+    body: JSON.stringify({ email, password }),
+  });
+}
+
+export function loginAccount(email: string, password: string): Promise<UserAccount> {
+  return request<UserAccount>("/api/auth/login", {
+    method: "POST",
+    body: JSON.stringify({ email, password }),
+  });
+}
+
+export function logoutAccount(): Promise<{ status: string }> {
+  return request<{ status: string }>("/api/auth/logout", { method: "POST" });
+}
+
+export function currentAccount(): Promise<UserAccount> {
+  return request<UserAccount>("/api/auth/me");
+}
+
+export function authMethods(): Promise<AuthMethods> {
+  return request<AuthMethods>("/api/auth/methods");
+}
+
+export function requestMagicLink(email: string): Promise<MagicLinkResponse> {
+  return request<MagicLinkResponse>("/api/auth/magic-link", {
+    method: "POST",
+    body: JSON.stringify({ email }),
+  });
+}
+
+export function loadSavedDay(): Promise<SavedDay> {
+  return request<SavedDay>("/api/day");
+}
+
+export function saveSavedDay(payload: SavedDay): Promise<SavedDay> {
+  return request<SavedDay>("/api/day", { method: "PUT", body: JSON.stringify(payload) });
+}
+
 export function planDay(day: DayRequest): Promise<Plan> {
   return request<Plan>("/api/plan", { method: "POST", body: JSON.stringify(day) });
 }
@@ -42,4 +95,13 @@ export function replanDay(payload: ReplanRequest): Promise<ReplanResponse> {
     method: "POST",
     body: JSON.stringify(payload),
   });
+}
+
+export function calendarStatus(): Promise<{ connected: boolean }> {
+  return request<{ connected: boolean }>("/api/calendar/status");
+}
+
+export function loadCalendarEvents(date: string, timezone: string): Promise<CalendarDay> {
+  const query = new URLSearchParams({ date, timezone });
+  return request<CalendarDay>(`/api/calendar/events?${query.toString()}`);
 }

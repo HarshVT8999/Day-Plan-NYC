@@ -2,6 +2,7 @@ from typing import Any
 
 from fastapi.testclient import TestClient
 
+from app.db import DEMO_EMAIL, DEMO_PASSWORD
 from app.domain.models import StopStatus
 from app.main import create_app
 from tests.factories import day_request, flexible_stop, fixed_stop, instant, location
@@ -13,7 +14,9 @@ class _FailingProvider:
 
 
 def _client() -> TestClient:
-    return TestClient(create_app())
+    client = TestClient(create_app())
+    client.post("/api/auth/login", json={"email": DEMO_EMAIL, "password": DEMO_PASSWORD})
+    return client
 
 
 def _acceptance_payload() -> dict[str, Any]:
@@ -102,7 +105,9 @@ def test_plan_endpoint_rejects_too_many_flexible_stops() -> None:
 def test_plan_endpoint_maps_failed_map_request() -> None:
     application = create_app()
     application.state.travel_time_provider = _FailingProvider()
-    response = TestClient(application).post("/api/plan", json=_acceptance_payload())
+    client = TestClient(application)
+    client.post("/api/auth/login", json={"email": DEMO_EMAIL, "password": DEMO_PASSWORD})
+    response = client.post("/api/plan", json=_acceptance_payload())
     assert response.status_code == 502
     assert response.json()["error"]["code"] == "PROVIDER_FAILURE"
 
@@ -143,6 +148,7 @@ def test_replan_endpoint_rejects_missing_current_coordinates() -> None:
 def test_replan_endpoint_maps_failed_map_request() -> None:
     application = create_app()
     client = TestClient(application)
+    client.post("/api/auth/login", json={"email": DEMO_EMAIL, "password": DEMO_PASSWORD})
     payload = _acceptance_payload()
     previous = client.post("/api/plan", json=payload).json()
     application.state.travel_time_provider = _FailingProvider()

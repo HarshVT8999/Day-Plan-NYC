@@ -128,7 +128,22 @@ Ignore done stops. Start from `current_location` and `now`. Keep remaining fixed
 
 ## HTTP API
 
-JSON only. No auth.
+JSON only. Planner routes require a signed-in session cookie.
+
+Auth:
+
+- `POST /api/auth/register` `{ email, password }` creates an account and sets `day_planner_session`
+- `POST /api/auth/login` `{ email, password }` sets the session cookie
+- `POST /api/auth/logout` clears the session
+- `GET /api/auth/me` returns `{ id, email }`
+- `GET /api/auth/methods` reports password, Google, GitHub, and magic-link availability
+- `POST /api/auth/magic-link` `{ email }` sends or returns a sign-in link
+- `GET /api/auth/magic-link/consume?token=` signs in from that link
+- `GET /api/auth/google` and `/api/auth/google/callback` run Google OAuth
+- `GET /api/auth/github` and `/api/auth/github/callback` run GitHub OAuth
+- `GET /api/day` and `PUT /api/day` load or save `{ day, plan, last_replan }`
+
+Passwords are stored as PBKDF2 hashes. Google and GitHub accounts can be created without a password. The demo account is `demo@dayplanner.local` / `planner-demo`.
 
 Error body:
 
@@ -146,6 +161,8 @@ Error body:
 - `MISSING_COORDINATES` 422
 - `LIMIT_EXCEEDED` 422
 - `MIDNIGHT_CROSSING` 422
+- `UNAUTHENTICATED` 401
+- `CONFLICT` 409
 - `PROVIDER_FAILURE` 502
 
 `GET /api/health` returns `{ "status": "ok", "provider": "fake" | "google" }`.
@@ -156,7 +173,7 @@ Error body:
 
 ## Frontend
 
-`localStorage` key `day-planner.v1` stores `day`, `plan`, and `last_replan`.
+`localStorage` key `day-planner.v1` stores `day`, `plan`, and `last_replan` as a local cache. The signed-in copy lives in SQLite.
 
 No-key location entry uses a built-in fake place list plus optional manual lat/lng. Replan uses browser geolocation, then the last completed stop, then the start point.
 

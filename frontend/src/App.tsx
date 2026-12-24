@@ -1,7 +1,18 @@
-import { useMemo, useState } from "react";
-import { ApiError, planDay, replanDay } from "./api/client";
-import type { DayRequest, Plan, ReplanResponse } from "./api/types";
-import { createDefaultDay } from "./features/defaults";
+import { useEffect, useState } from "react";
+import {
+  ApiError,
+  calendarStatus,
+  currentAccount,
+  loadCalendarEvents,
+  loadSavedDay,
+  logoutAccount,
+  planDay,
+  replanDay,
+  saveSavedDay,
+} from "./api/client";
+import type { DayRequest, Plan, ReplanResponse, UserAccount } from "./api/types";
+import { AccountMenu } from "./features/AccountMenu";
+import { createDefaultDay, createSampleDay, stopFromCalendar } from "./features/defaults";
 import { currentLocation } from "./features/locationNow";
 import { NowScreen } from "./features/NowScreen";
 import { PlanScreen } from "./features/PlanScreen";
@@ -24,26 +35,130 @@ function missingCoordinates(day: DayRequest): string | null {
 
 type Screen = "setup" | "plan" | "now";
 
-function persist(day: DayRequest | null, plan: Plan | null, lastReplan: ReplanResponse | null) {
+function persistLocal(day: DayRequest | null, plan: Plan | null, lastReplan: ReplanResponse | null) {
   saveStoredDay({ day, plan, last_replan: lastReplan });
 }
 
 export default function App() {
-  const stored = useMemo(() => loadStoredDay(), []);
-  const [screen, setScreen] = useState<Screen>(stored.plan ? "plan" : "setup");
-  const [day, setDay] = useState<DayRequest>(stored.day ?? createDefaultDay());
-  const [plan, setPlan] = useState<Plan | null>(stored.plan);
-  const [lastReplan, setLastReplan] = useState<ReplanResponse | null>(stored.last_replan);
+  const [booting, setBooting] = useState(true);
+  const [user, setUser] = useState<UserAccount | null>(null);
+  const [screen, setScreen] = useState<Screen>("setup");
+  const [day, setDay] = useState<DayRequest>(createDefaultDay());
+  const [plan, setPlan] = useState<Plan | null>(null);
+  const [lastReplan, setLastReplan] = useState<ReplanResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [calendarConnected, setCalendarConnected] = useState(false);
+
+  const applySaved = (
+    nextDay: DayRequest | null,
+    nextPlan: Plan | null,
+    nextReplan: ReplanResponse | null,
+  ) => {
+    setDay(nextDay ?? createDefaultDay());
+    setPlan(nextPlan);
+    setLastReplan(nextReplan);
+    setScreen(nextPlan ? "plan" : "setup");
+    persistLocal(nextDay, nextPlan, nextReplan);
+  };
+
+  const persist = (nextDay: DayRequest | null, nextPlan: Plan | null, nextReplan: ReplanResponse | null) => {
+    persistLocal(nextDay, nextPlan, nextReplan);
+    if (!user) {
+      return;
+    }
+    void saveSavedDay({ day: nextDay, plan: nextPlan, last_replan: nextReplan }).catch(() => {
+      setError("Could not save the day to your account.");
+    });
+  };
+
+  useEffect(() => {
+    let cancelled = false;
+    const boot = async () => {
+      try {
+        const account = await currentAccount();
+        if (cancelled) {
+          return;
+        }
+        setUser(account);
+        const calendar = await calendarStatus().catch(() => ({ connected: false }));
+        if (!cancelled) {
+          setCalendarConnected(calendar.connected);
+        }
+        const remote = await loadSavedDay();
+        if (cancelled) {
+          return;
+        }
+        if (remote.day || remote.plan) {
+          applySaved(remote.day, remote.plan, remote.last_replan);
+        } else {
+          const stored = loadStoredDay();
+          if (stored.day || stored.plan) {
+            applySaved(stored.day, stored.plan, stored.last_replan);
+            void saveSavedDay({
+              day: stored.day,
+              plan: stored.plan,
+              last_replan: stored.last_replan,
+            }).catch(() => {
+              setError("Could not save the day to your account.");
+            });
+          } else {
+            applySaved(null, null, null);
+          }
+        }
+      } catch {
+        if (!cancelled) {
+          setUser(null);
+          const stored = loadStoredDay();
+          applySaved(stored.day, stored.plan, stored.last_replan);
+        }
+      } finally {
+        if (!cancelled) {
+          setBooting(false);
+        }
+      }
+    };
+    void boot();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const handleSignedIn = async (account: UserAccount) => {
+    setUser(account);
+    setError(null);
+    const calendar = await calendarStatus().catch(() => ({ connected: false }));
+    setCalendarConnected(calendar.connected);
+    try {
+      const remote = await loadSavedDay();
+      if (remote.day || remote.plan) {
+        applySaved(remote.day, remote.plan, remote.last_replan);
+        return;
+      }
+    } catch {
+      persistLocal(day, plan, lastReplan);
+      return;
+    }
+    persistLocal(day, plan, lastReplan);
+    void saveSavedDay({ day, plan, last_replan: lastReplan }).catch(() => {
+      setError("Could not save the day to your account.");
+    });
+  };
+
+  const handleLogout = async () => {
+    await logoutAccount();
+    setUser(null);
+    setCalendarConnected(false);
+    setError(null);
+  };
 
   const updateDay = (next: DayRequest) => {
     setDay(next);
     persist(next, plan, lastReplan);
   };
 
-  const handlePlan = async () => {
-    const coordinateError = missingCoordinates(day);
+  const planCurrent = async (nextDay: DayRequest) => {
+    const coordinateError = missingCoordinates(nextDay);
     if (coordinateError) {
       setError(coordinateError);
       return;
@@ -51,13 +166,55 @@ export default function App() {
     setBusy(true);
     setError(null);
     try {
-      const nextPlan = await planDay(day);
+      const nextPlan = await planDay(nextDay);
+      setDay(nextDay);
       setPlan(nextPlan);
       setLastReplan(null);
-      persist(day, nextPlan, null);
+      persist(nextDay, nextPlan, null);
       setScreen("plan");
     } catch (caught) {
       setError(caught instanceof ApiError ? caught.message : "Could not plan the day.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handlePlan = async () => {
+    await planCurrent(day);
+  };
+
+  const handleSample = async () => {
+    await planCurrent(createSampleDay());
+  };
+
+  const handleCalendar = async () => {
+    if (!user) {
+      setError("Sign in with Google to use your calendar.");
+      return;
+    }
+    if (!calendarConnected) {
+      window.location.assign("/api/auth/google");
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    try {
+      const calendar = await loadCalendarEvents(day.date, day.timezone);
+      if (calendar.events.length === 0) {
+        setError("No timed calendar events for this date.");
+        return;
+      }
+      const imported = calendar.events.slice(0, 12).map(stopFromCalendar);
+      const nextDay = { ...day, stops: imported };
+      setDay(nextDay);
+      persist(nextDay, null, null);
+      setPlan(null);
+      const missing = imported.find((stop) => stop.location.lat == null || stop.location.lng == null);
+      if (missing) {
+        setError(`${missing.title} needs a place before the day can be planned.`);
+      }
+    } catch (caught) {
+      setError(caught instanceof ApiError ? caught.message : "Could not load the calendar.");
     } finally {
       setBusy(false);
     }
@@ -118,16 +275,57 @@ export default function App() {
     }
   };
 
+  if (booting) {
+    return (
+      <main className="app-shell">
+        <p className="muted">Loading…</p>
+      </main>
+    );
+  }
+
+  const mapFirst = screen === "plan" || screen === "now";
+  const accountMenu = (
+    <AccountMenu
+      user={user}
+      calendarConnected={calendarConnected}
+      onSignedIn={(account) => void handleSignedIn(account)}
+      onSignOut={() => void handleLogout()}
+      onCalendar={() => void handleCalendar()}
+      onSample={() => void handleSample()}
+    />
+  );
+
   return (
-    <main className="app-shell">
+    <main className={mapFirst ? "workspace" : "app-shell"}>
+      {mapFirst ? (
+        <header className="workspace-header">
+          <strong>Day planner</strong>
+          {accountMenu}
+        </header>
+      ) : (
+        <div className="account-bar">
+          <strong>Day planner</strong>
+          {accountMenu}
+        </div>
+      )}
       {screen === "setup" ? (
-        <SetupScreen day={day} error={error} planning={busy} onChange={updateDay} onPlan={handlePlan} />
+        <SetupScreen
+          day={day}
+          error={error}
+          planning={busy}
+          onChange={updateDay}
+          onPlan={handlePlan}
+          onSample={() => void handleSample()}
+          onCalendar={() => void handleCalendar()}
+          calendarConnected={calendarConnected}
+        />
       ) : null}
       {screen === "plan" && plan ? (
         <PlanScreen
           day={day}
           plan={plan}
           lastReplan={lastReplan}
+          error={error}
           onEdit={() => {
             setError(null);
             setScreen("setup");

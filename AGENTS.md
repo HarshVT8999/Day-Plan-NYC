@@ -7,7 +7,7 @@ Day planner v1. `SPEC.md` is the product source. `CONTRACT.md` is the engineerin
 - Backend: Python 3.12, FastAPI, Pydantic, pytest, mypy in strict mode
 - Frontend: React, Vite, TypeScript, mobile-first
 - Maps: Google Maps JavaScript API, Places autocomplete, Routes API (Compute Route Matrix)
-- Storage: browser localStorage only; no database or sign-in
+- Storage: SQLite for accounts and the signed-in saved day; localStorage is a local cache
 - Travel times: `TRAVEL_PROVIDER=fake|google`. `fake` is the default, deterministic, and must run with no API keys.
 
 ## Structure

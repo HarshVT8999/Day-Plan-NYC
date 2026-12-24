@@ -12,11 +12,19 @@ export function loadGoogleMaps(): Promise<void> {
   }
   if (!mapsLoader) {
     mapsLoader = new Promise((resolve, reject) => {
+      const fail = () => reject(new Error("Google Maps failed to load"));
+      window.gm_authFailure = fail;
       const script = document.createElement("script");
       script.src = `https://maps.googleapis.com/maps/api/js?key=${import.meta.env.VITE_GOOGLE_MAPS_BROWSER_KEY}&libraries=places`;
       script.async = true;
-      script.onload = () => resolve();
-      script.onerror = () => reject(new Error("Google Maps failed to load"));
+      script.onload = () => {
+        if (!window.google?.maps) {
+          fail();
+          return;
+        }
+        resolve();
+      };
+      script.onerror = fail;
       document.head.appendChild(script);
     });
   }
@@ -52,11 +60,26 @@ export function bindAutocomplete(
 
 declare global {
   interface Window {
+    gm_authFailure?: () => void;
     google?: {
       maps: {
         Map: new (element: HTMLElement, options: Record<string, unknown>) => GoogleMap;
-        Marker: new (options: Record<string, unknown>) => { setMap: (map: GoogleMap | null) => void };
+        Marker: new (options: Record<string, unknown>) => {
+          setMap: (map: GoogleMap | null) => void;
+          addListener: (event: string, handler: () => void) => void;
+        };
         LatLngBounds: new () => { extend: (point: { lat: number; lng: number }) => void };
+        Polyline: new (options: Record<string, unknown>) => { setMap: (map: GoogleMap | null) => void };
+        DirectionsService: new () => {
+          route: (
+            request: Record<string, unknown>,
+            callback: (result: unknown, status: string) => void,
+          ) => void;
+        };
+        DirectionsRenderer: new (options: Record<string, unknown>) => {
+          setMap: (map: GoogleMap | null) => void;
+          setDirections: (result: unknown) => void;
+        };
         places: {
           Autocomplete: new (
             input: HTMLInputElement,
@@ -77,4 +100,5 @@ declare global {
 
 interface GoogleMap {
   fitBounds: (bounds: { extend: (point: { lat: number; lng: number }) => void }) => void;
+  panTo: (point: { lat: number; lng: number }) => void;
 }

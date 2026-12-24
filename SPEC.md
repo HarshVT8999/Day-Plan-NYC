@@ -18,7 +18,9 @@ Build a web app that puts your day in the best order, tells you when to leave, a
 - Replan from now with one tap
 - Open the next stop in Google Maps
 
-**Not in version 1:** accounts, calendar sync, push alerts, live traffic, public transit, weather, multi-day planning, chat or voice input.
+**Not in version 1:** calendar sync, push alerts, live traffic, public transit, weather, multi-day planning, chat or voice input.
+
+Accounts, email/password sign-in, and a local SQLite database were added after the first planner build so a signed-in user can keep one saved day.
 
 ### User flow
 
@@ -45,7 +47,7 @@ The app is a stateless Python API plus a React front end, and it must run fully 
 - Backend: Python 3.12, FastAPI, Pydantic, pytest, mypy in strict mode
 - Frontend: React, Vite, TypeScript, mobile-first
 - Maps: Google Maps JavaScript API, Places autocomplete, Routes API (Compute Route Matrix)
-- Storage: browser localStorage only, with no database or sign-in
+- Storage: SQLite on the backend for accounts and the signed-in user's saved day, plus browser localStorage as a local cache
 
 ### Structure
 

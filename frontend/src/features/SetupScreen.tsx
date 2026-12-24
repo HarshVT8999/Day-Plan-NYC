@@ -9,9 +9,21 @@ interface SetupScreenProps {
   planning: boolean;
   onChange: (day: DayRequest) => void;
   onPlan: () => void;
+  onSample: () => void;
+  onCalendar: () => void;
+  calendarConnected: boolean;
 }
 
-export function SetupScreen({ day, error, planning, onChange, onPlan }: SetupScreenProps) {
+export function SetupScreen({
+  day,
+  error,
+  planning,
+  onChange,
+  onPlan,
+  onSample,
+  onCalendar,
+  calendarConnected,
+}: SetupScreenProps) {
   const updateStop = (stopId: string, patch: Partial<Stop>) => {
     onChange({
       ...day,
@@ -24,7 +36,19 @@ export function SetupScreen({ day, error, planning, onChange, onPlan }: SetupScr
       <header>
         <p className="eyebrow">Day setup</p>
         <h1>Plan the driving day</h1>
+        <p className="muted">Add stops, or load a sample driving day to see the map and leave-by times.</p>
       </header>
+      <button type="button" className="ghost" onClick={onSample} disabled={planning}>
+        Load sample day
+      </button>
+      <button type="button" className="ghost" onClick={onCalendar} disabled={planning}>
+        {calendarConnected ? "Add today’s calendar" : "Connect Google Calendar"}
+      </button>
+      <p className="muted">
+        {calendarConnected
+          ? "Calendar events become fixed stops. Add a place if an event has no map location."
+          : "Sign in with Google to pull today’s events into the driving day."}
+      </p>
       {error ? <p className="banner error">{error}</p> : null}
       <label>
         Date

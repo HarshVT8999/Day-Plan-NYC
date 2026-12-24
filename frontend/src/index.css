@@ -1,11 +1,36 @@
 :root {
-  color: #16324f;
-  background: #f3efe6;
-  font-family: "Avenir Next", "Segoe UI", sans-serif;
+  color-scheme: light;
+  --font-sans: "Source Sans 3", "Segoe UI", sans-serif;
+  --font-display: "Fraunces", "Iowan Old Style", serif;
+  --ink: #243044;
+  --ink-soft: #5c6778;
+  --paper: #f6f0e6;
+  --paper-strong: #fffaf3;
+  --line: #d7cbb8;
+  --copper: #b85a32;
+  --copper-tint: #f3e0d4;
+  --pine: #2f6f5e;
+  --navy: #1f4e79;
+  --danger: #9b2c2c;
+  --warn: #8a5a12;
+  --map-bg: #1c2836;
+  --shadow-panel: 0 10px 28px rgba(28, 40, 54, 0.22);
+  --radius-panel: 12px;
+  --radius-control: 8px;
+  --header-height: 56px;
+  color: var(--ink);
+  background: var(--paper);
+  font-family: var(--font-sans);
 }
 
 * {
   box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  height: 100%;
 }
 
 body {
@@ -15,4 +40,10 @@ body {
 button,
 .link-button {
   cursor: pointer;
+}
+
+.panel-surface {
+  background: var(--paper-strong);
+  border: 1px solid var(--line);
+  box-shadow: var(--shadow-panel);
 }

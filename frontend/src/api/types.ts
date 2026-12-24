@@ -124,3 +124,41 @@ export interface ApiErrorBody {
     details: unknown[];
   };
 }
+
+export interface UserAccount {
+  id: string;
+  email: string;
+}
+
+export interface AuthMethods {
+  password: boolean;
+  google: boolean;
+  github: boolean;
+  magic_link: boolean;
+  magic_link_dev: boolean;
+}
+
+export interface MagicLinkResponse {
+  status: string;
+  dev_link: string | null;
+}
+
+export interface SavedDay {
+  day: DayRequest | null;
+  plan: Plan | null;
+  last_replan: ReplanResponse | null;
+}
+
+export interface CalendarEvent {
+  id: string;
+  title: string;
+  start_at: string;
+  end_at: string;
+  duration_min: number;
+  location: Location;
+}
+
+export interface CalendarDay {
+  connected: boolean;
+  events: CalendarEvent[];
+}
