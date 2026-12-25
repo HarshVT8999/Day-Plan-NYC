@@ -1,4 +1,5 @@
 import type { DayRequest, Plan, ReplanResponse } from "../api/types";
+import { withTravelMode } from "../features/defaults";
 
 export const STORAGE_KEY = "day-planner.v1";
 
@@ -22,7 +23,7 @@ export function loadStoredDay(): StoredDay {
   try {
     const parsed = JSON.parse(raw) as StoredDay;
     return {
-      day: parsed.day ?? null,
+      day: parsed.day ? withTravelMode(parsed.day) : null,
       plan: parsed.plan ?? null,
       last_replan: parsed.last_replan ?? null,
     };

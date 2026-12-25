@@ -1,3 +1,4 @@
+export type TravelMode = "drive" | "walk" | "bike";
 export type StopKind = "fixed" | "flexible";
 export type StopPriority = "must" | "optional";
 export type StopStatus = "pending" | "done";
@@ -43,7 +44,9 @@ export interface DayRequest {
   start_time: string;
   end_time: string;
   return_to_start: boolean;
+  return_deadline: boolean;
   buffer_min: number;
+  travel_mode: TravelMode;
   stops: Stop[];
 }
 
@@ -161,4 +164,12 @@ export interface CalendarEvent {
 export interface CalendarDay {
   connected: boolean;
   events: CalendarEvent[];
+}
+
+export interface PlaceHit {
+  place_id: string;
+  name: string;
+  address: string;
+  lat: number;
+  lng: number;
 }

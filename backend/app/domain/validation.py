@@ -34,7 +34,7 @@ def _validate_coordinates(location: Location, field_name: str) -> None:
     if not location.has_coordinates():
         raise DomainError(
             "MISSING_COORDINATES",
-            f"{field_name} is missing latitude or longitude.",
+            f"{field_name} needs a place with a resolved address.",
             details=[{"field": field_name}],
         )
 

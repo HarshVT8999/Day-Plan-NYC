@@ -4,7 +4,7 @@ from collections.abc import Sequence
 import pytest
 
 from app.domain.errors import DomainError
-from app.domain.models import Location, StopPriority, StopStatus, UnscheduledReason, WarningCode
+from app.domain.models import Location, StopPriority, StopStatus, TravelMode, UnscheduledReason, WarningCode
 from app.domain.planner import plan_day
 from app.providers.fake import FakeProvider
 from tests.factories import day_request, flexible_stop, fixed_stop, instant
@@ -280,6 +280,20 @@ def test_return_home_at_end_time_is_tight() -> None:
     assert any(warning.code == WarningCode.RETURN_TIGHT for warning in plan.warnings)
 
 
+def test_return_home_without_deadline_can_finish_after_end_time() -> None:
+    pharmacy = flexible_stop("pharmacy", "Pharmacy", duration_min=15)
+    request = day_request([pharmacy])
+    request.return_to_start = True
+    request.return_deadline = False
+    request.end_time = instant(8, 50)
+    plan = plan_day(request, FakeProvider())
+    assert len(plan.items) == 1
+    assert plan.return_leg is not None
+    assert plan.return_leg.arrive_at > request.end_time
+    assert plan.finish_at == plan.return_leg.arrive_at
+    assert not any(warning.code == WarningCode.RETURN_TIGHT for warning in plan.warnings)
+
+
 def test_stop_is_dropped_when_return_home_cannot_finish() -> None:
     pharmacy = flexible_stop("pharmacy", "Pharmacy", duration_min=15)
     request = day_request([pharmacy])
@@ -387,7 +401,12 @@ def test_window_that_cannot_be_met_does_not_fit() -> None:
 
 def test_drive_minutes_round_up_from_seconds() -> None:
     class SecondsProvider:
-        def matrix(self, locations: Sequence[Location]) -> list[list[int]]:
+        def matrix(
+            self,
+            locations: Sequence[Location],
+            mode: TravelMode = TravelMode.DRIVE,
+        ) -> list[list[int]]:
+            del mode
             size = len(locations)
             return [[0 if row == col else 601 for col in range(size)] for row in range(size)]
 
@@ -395,3 +414,11 @@ def test_drive_minutes_round_up_from_seconds() -> None:
     plan = plan_day(day_request([pharmacy]), SecondsProvider())
     assert plan.items[0].drive_min == 11
     assert plan.items[0].arrive_at == instant(8, 11)
+
+
+def test_walk_mode_uses_walk_travel_times() -> None:
+    pharmacy = flexible_stop("pharmacy", "Pharmacy", duration_min=15)
+    request = day_request([pharmacy]).model_copy(update={"travel_mode": TravelMode.WALK})
+    plan = plan_day(request, FakeProvider())
+    assert plan.items[0].drive_min == 40
+    assert plan.items[0].arrive_at == instant(8, 40)

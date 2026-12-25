@@ -102,6 +102,8 @@ def search_best_plan(
         key = (remaining_mask, fixed_index, state.location_index, skipped_fixed_mask)
         marker = (state.time, state.drive_min)
         seen = dominant.get(key)
+        # Drive time is treated as independent of departure time. A traffic-aware
+        # matrix would make this prune a later-but-faster arrival incorrectly.
         if seen is not None and seen <= marker:
             return
         dominant[key] = marker

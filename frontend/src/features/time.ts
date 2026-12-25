@@ -66,6 +66,34 @@ export function formatClock(iso: string, timeZone: string): string {
   }).format(new Date(iso));
 }
 
+export function formatDrive(totalMin: number): string {
+  const hours = Math.floor(totalMin / 60);
+  const minutes = totalMin % 60;
+  if (hours === 0) {
+    return `${minutes}m`;
+  }
+  if (minutes === 0) {
+    return `${hours}h`;
+  }
+  return `${hours}h ${minutes}m`;
+}
+
+export function minutesBetween(startIso: string, endIso: string): number {
+  return Math.max(0, Math.round((new Date(endIso).getTime() - new Date(startIso).getTime()) / 60000));
+}
+
+export function addMinutesIso(iso: string, minutes: number, timeZone: string): string {
+  const next = new Date(new Date(iso).getTime() + minutes * 60000);
+  const date = new Intl.DateTimeFormat("en-CA", {
+    timeZone,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(next);
+  const time = isoToLocalTime(next.toISOString(), timeZone);
+  return zonedLocalToIso(date, time, timeZone);
+}
+
 export function nowIso(timeZone: string): string {
   const now = new Date();
   const date = new Intl.DateTimeFormat("en-CA", {

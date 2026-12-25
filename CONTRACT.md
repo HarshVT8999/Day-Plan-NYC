@@ -1,12 +1,12 @@
-# Day planner v1 contract
+# NYC Day contract
 
 Product intent lives in `SPEC.md`. This file freezes the engineering contract used by the API, domain, and frontend. If this file and `SPEC.md` disagree, stop and ask.
 
 ## Scope
 
-In scope: one local day, one driver, driving only. Start point, fixed appointments, flexible errands, leave-by times, unscheduled reasons, replan from now, Navigate to the next stop.
+In scope: one local New York day, one person, travel by drive, walk, or bike. Start point, fixed appointments, flexible errands, leave-by times, unscheduled reasons, replan from now, in-app guidance to the next stop.
 
-Out of scope: accounts, calendar sync, push alerts, live traffic, public transit, weather, multi-day planning, chat or voice input.
+Out of scope: public transit, push alerts, live traffic, weather, multi-day planning, chat or voice input.
 
 The app must run with `TRAVEL_PROVIDER=fake` and no API keys.
 
@@ -46,7 +46,9 @@ Fixed stops require `fixed_start` and must have null windows. Flexible stops mus
 - `start_location`: `Location`
 - `start_time`, `end_time`: instants
 - `return_to_start`: boolean, default false
+- `return_deadline`: boolean, default true. When false and `return_to_start` is true, the return leg is still scheduled even if it finishes after `end_time`, as long as it stays on the same local date.
 - `buffer_min`: integer `>= 0`, default 5
+- `travel_mode`: `drive` | `walk` | `bike`, default `drive`
 - `stops`: list of `Stop`
 
 `start_time < end_time`. Every input instant must fall on `date` in `timezone`. Any input or computed instant on another local date is `MIDNIGHT_CROSSING`. At most 12 stops and at most 8 flexible stops (`LIMIT_EXCEEDED`). Duplicate stop ids are `VALIDATION_ERROR`.
@@ -55,12 +57,12 @@ Fixed stops require `fixed_start` and must have null windows. Flexible stops mus
 
 - `stop_id`
 - `leave_by`, `arrive_at`, `start_at`, `end_at`
-- `drive_min`: ceiling of matrix seconds to minutes
+- `drive_min`: ceiling of matrix seconds to minutes for the day’s `travel_mode`
 - `late_min`: integer `>= 0`
 
 ### ReturnLeg
 
-Present only when `return_to_start=true`. Fields: `leave_by`, `arrive_at`, `drive_min`. Return `arrive_at` must be `<= end_time`.
+Present only when `return_to_start=true`. Fields: `leave_by`, `arrive_at`, `drive_min`. When `return_deadline=true`, return `arrive_at` must be `<= end_time`.
 
 ### UnscheduledStop
 
@@ -116,9 +118,9 @@ Acceptance timeline with the fake 20-minute matrix, start 08:00, buffer 5, no re
 
 ## Search and ranking
 
-Fixed pending stops stay in `fixed_start` order. Search interleaves flexible stops around them and prunes invalid partial plans. If nothing fits every remaining stop, search subsets. Rank by fewest must left out, fewest optional left out, earliest finish, least driving, original input order.
+Fixed pending stops stay in `fixed_start` order. Search interleaves flexible stops around them and prunes invalid partial plans. If nothing fits every remaining stop, search subsets. Rank by fewest must left out, fewest optional left out, earliest finish, least travel time, original input order.
 
-`FakeProvider` returns 0 seconds for the same rounded coordinates and 1200 seconds otherwise. Ranking tests use a test-only matrix provider.
+`FakeProvider` returns 0 seconds for the same rounded coordinates. Otherwise it returns 1200 seconds for drive, 720 seconds for bike, and 2400 seconds for walk. Ranking tests use a test-only matrix provider. Google Route Matrix uses `DRIVE`, `WALK`, or `BICYCLE`. `routingPreference` is sent only for drive.
 
 ## Replan
 
@@ -177,4 +179,4 @@ Error body:
 
 No-key location entry uses a built-in fake place list plus optional manual lat/lng. Replan uses browser geolocation, then the last completed stop, then the start point.
 
-Navigate: `https://www.google.com/maps/dir/?api=1&destination={lat},{lng}&travelmode=driving`
+Guidance stays in the app. Google Directions uses `DRIVING`, `WALKING`, or `BICYCLING`. The OpenStreetMap fallback uses OSRM `driving`, `foot`, or `bike`. Place search is biased to New York City and drops hits outside the city bounds.

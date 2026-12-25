@@ -9,7 +9,8 @@ from tests.factories import day_request, flexible_stop, fixed_stop, instant, loc
 
 
 class _FailingProvider:
-    def matrix(self, locations: object) -> list[list[int]]:
+    def matrix(self, locations: object, mode: object = None) -> list[list[int]]:
+        del mode
         raise RuntimeError("map request failed")
 
 

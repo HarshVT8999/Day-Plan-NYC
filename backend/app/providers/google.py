@@ -1,13 +1,20 @@
+import threading
 from collections.abc import Sequence
 from typing import Protocol
 
 import httpx
 
 from app.domain.errors import DomainError
-from app.domain.models import Location
+from app.domain.models import Location, TravelMode
 
 ROUTES_MATRIX_URL = "https://routes.googleapis.com/distanceMatrix/v2:computeRouteMatrix"
 FIELD_MASK = "originIndex,destinationIndex,duration,condition,status"
+PairKey = tuple[str, tuple[float, float], tuple[float, float]]
+GOOGLE_TRAVEL_MODE = {
+    TravelMode.DRIVE: "DRIVE",
+    TravelMode.WALK: "WALK",
+    TravelMode.BIKE: "BICYCLE",
+}
 
 
 class HttpPoster(Protocol):
@@ -20,7 +27,7 @@ class HttpPoster(Protocol):
 
 
 class GoogleRoutesProvider:
-    """Traffic-unaware drive times from Compute Route Matrix."""
+    """Travel times from Compute Route Matrix for drive, walk, or bike."""
 
     def __init__(
         self,
@@ -34,13 +41,18 @@ class GoogleRoutesProvider:
             )
         self._api_key = api_key
         self._client = client or httpx.Client(timeout=20.0)
-        self._cache_key: tuple[tuple[float, float], ...] | None = None
-        self._cache_matrix: list[list[int]] | None = None
+        self._lock = threading.Lock()
+        self._pair_cache: dict[PairKey, int] = {}
 
-    def matrix(self, locations: Sequence[Location]) -> list[list[int]]:
+    def matrix(
+        self,
+        locations: Sequence[Location],
+        mode: TravelMode = TravelMode.DRIVE,
+    ) -> list[list[int]]:
         keys = tuple(location.rounded_coordinates() for location in locations)
-        if self._cache_key == keys and self._cache_matrix is not None:
-            return [row[:] for row in self._cache_matrix]
+        cached = self._cached_matrix(mode, keys)
+        if cached is not None:
+            return cached
 
         size = len(locations)
         matrix = [[0 for _ in range(size)] for _ in range(size)]
@@ -50,9 +62,10 @@ class GoogleRoutesProvider:
         payload: dict[str, object] = {
             "origins": [_waypoint(location) for location in locations],
             "destinations": [_waypoint(location) for location in locations],
-            "travelMode": "DRIVE",
-            "routingPreference": "TRAFFIC_UNAWARE",
+            "travelMode": GOOGLE_TRAVEL_MODE[mode],
         }
+        if mode is TravelMode.DRIVE:
+            payload["routingPreference"] = "TRAFFIC_UNAWARE"
         try:
             response = self._client.post(
                 ROUTES_MATRIX_URL,
@@ -88,13 +101,42 @@ class GoogleRoutesProvider:
             if condition not in (None, "ROUTE_EXISTS"):
                 raise DomainError(
                     "PROVIDER_FAILURE",
-                    "Google could not compute a driving route between two stops.",
+                    "Google could not compute a route between two stops.",
                 )
             matrix[origin][destination] = _duration_seconds(element.get("duration"))
 
-        self._cache_key = keys
-        self._cache_matrix = matrix
+        self._store_pairs(mode, keys, matrix)
         return [row[:] for row in matrix]
+
+    def _cached_matrix(
+        self,
+        mode: TravelMode,
+        keys: tuple[tuple[float, float], ...],
+    ) -> list[list[int]] | None:
+        with self._lock:
+            matrix: list[list[int]] = []
+            for origin in keys:
+                row: list[int] = []
+                for destination in keys:
+                    seconds = self._pair_cache.get((mode.value, origin, destination))
+                    if seconds is None:
+                        return None
+                    row.append(seconds)
+                matrix.append(row)
+            return matrix
+
+    def _store_pairs(
+        self,
+        mode: TravelMode,
+        keys: tuple[tuple[float, float], ...],
+        matrix: list[list[int]],
+    ) -> None:
+        with self._lock:
+            for origin_index, origin in enumerate(keys):
+                for destination_index, destination in enumerate(keys):
+                    self._pair_cache[(mode.value, origin, destination)] = matrix[origin_index][
+                        destination_index
+                    ]
 
 
 def _waypoint(location: Location) -> dict[str, object]:

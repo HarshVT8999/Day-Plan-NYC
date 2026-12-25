@@ -21,6 +21,12 @@ class StopStatus(StrEnum):
     DONE = "done"
 
 
+class TravelMode(StrEnum):
+    DRIVE = "drive"
+    WALK = "walk"
+    BIKE = "bike"
+
+
 class UnscheduledReason(StrEnum):
     WINDOW_SHORTER_THAN_DURATION = "WINDOW_SHORTER_THAN_DURATION"
     DOES_NOT_FIT = "DOES_NOT_FIT"
@@ -103,7 +109,9 @@ class DayRequest(BaseModel):
     start_time: datetime
     end_time: datetime
     return_to_start: bool = False
+    return_deadline: bool = True
     buffer_min: int = Field(default=5, ge=0)
+    travel_mode: TravelMode = TravelMode.DRIVE
     stops: list[Stop]
 
     @field_validator("timezone")

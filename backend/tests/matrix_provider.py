@@ -1,6 +1,6 @@
 from collections.abc import Sequence
 
-from app.domain.models import Location
+from app.domain.models import Location, TravelMode
 
 
 class LabelMatrixProvider:
@@ -12,7 +12,12 @@ class LabelMatrixProvider:
             for (origin, destination), value in minutes.items()
         }
 
-    def matrix(self, locations: Sequence[Location]) -> list[list[int]]:
+    def matrix(
+        self,
+        locations: Sequence[Location],
+        mode: TravelMode = TravelMode.DRIVE,
+    ) -> list[list[int]]:
+        del mode
         size = len(locations)
         result: list[list[int]] = []
         for origin in locations:

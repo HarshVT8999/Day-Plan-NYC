@@ -1,8 +1,9 @@
 import pytest
 
+from app.domain.models import TravelMode
 from app.domain.travel import TravelTimeProvider
 from app.providers.factory import active_provider_name, build_travel_time_provider
-from app.providers.fake import FAKE_TRAVEL_SECONDS, FakeProvider
+from app.providers.fake import FAKE_BIKE_SECONDS, FAKE_TRAVEL_SECONDS, FAKE_WALK_SECONDS, FakeProvider
 from tests.factories import location
 
 
@@ -53,3 +54,16 @@ def test_default_provider_is_fake(monkeypatch: pytest.MonkeyPatch) -> None:
 def test_missing_coordinates_cannot_build_a_matrix() -> None:
     with pytest.raises(ValueError, match="missing coordinates"):
         FakeProvider().matrix([location("Home"), location("Unknown", lat=None, lng=None)])
+
+
+def test_walk_and_bike_use_their_own_fake_times() -> None:
+    locations = [
+        location("Home", lat=40.7000, lng=-74.0100),
+        location("Pharmacy", lat=40.7300, lng=-73.9900),
+    ]
+    walk = FakeProvider().matrix(locations, TravelMode.WALK)
+    bike = FakeProvider().matrix(locations, TravelMode.BIKE)
+    assert walk[0][1] == FAKE_WALK_SECONDS
+    assert bike[0][1] == FAKE_BIKE_SECONDS
+    assert walk[0][1] != FAKE_TRAVEL_SECONDS
+    assert bike[0][1] != FAKE_TRAVEL_SECONDS

@@ -1,1 +1,1 @@
-"""Day planner backend."""
+"""NYC Day backend."""

@@ -92,6 +92,7 @@ class SearchClock:
     end_time: float
     buffer_s: int
     return_to_start: bool
+    return_deadline: bool
 
     @classmethod
     def from_day(cls, day: DayRequest) -> "SearchClock":
@@ -104,6 +105,7 @@ class SearchClock:
             end_time=day.end_time.timestamp(),
             buffer_s=day.buffer_min * 60,
             return_to_start=day.return_to_start,
+            return_deadline=day.return_deadline,
         )
 
     def reject_midnight(self, *stamps: float) -> None:
@@ -207,7 +209,7 @@ def light_finish(
     drive_min = matrix.minutes(state.location_index, 0)
     arrive_at = state.time + drive_min * 60
     clock.reject_midnight(state.time, arrive_at)
-    if arrive_at > clock.end_time:
+    if clock.return_deadline and arrive_at > clock.end_time:
         return None
     return arrive_at, state.drive_min + drive_min
 
@@ -367,10 +369,10 @@ def _return_home(day: DayRequest, cursor: Cursor, matrix: DriveMatrix) -> Return
     leave_by = cursor.time
     arrive_at = add_minutes(leave_by, drive_min)
     _reject_midnight_times(day, leave_by, arrive_at)
-    if arrive_at > day.end_time:
+    if day.return_deadline and arrive_at > day.end_time:
         return None
     cursor.drive_min += drive_min
-    if arrive_at == day.end_time:
+    if day.return_deadline and arrive_at == day.end_time:
         cursor.warnings.append(
             Warning(
                 code=WarningCode.RETURN_TIGHT,

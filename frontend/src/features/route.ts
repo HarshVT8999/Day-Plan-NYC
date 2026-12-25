@@ -1,16 +1,23 @@
+import type { TravelMode } from "../api/types";
+import { osmProfile } from "./mode";
+
 export interface RoutePoint {
   lat: number;
   lng: number;
 }
 
-export async function fetchDriveRoute(points: RoutePoint[]): Promise<RoutePoint[]> {
+export async function fetchDriveRoute(
+  points: RoutePoint[],
+  mode: TravelMode = "drive",
+): Promise<RoutePoint[]> {
   if (points.length < 2) {
     return points;
   }
   const path = points.map((point) => `${point.lng},${point.lat}`).join(";");
+  const { base, profile } = osmProfile(mode);
   try {
     const response = await fetch(
-      `https://router.project-osrm.org/route/v1/driving/${path}?overview=full&geometries=geojson`,
+      `${base}/route/v1/${profile}/${path}?overview=full&geometries=geojson`,
     );
     if (!response.ok) {
       return points;

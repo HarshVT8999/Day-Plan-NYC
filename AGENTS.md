@@ -1,12 +1,12 @@
 # AGENTS.md
 
-Day planner v1. `SPEC.md` is the product source. `CONTRACT.md` is the engineering contract. If they disagree, or if either is unclear, ask before choosing.
+NYC Day. `SPEC.md` is the product source. `CONTRACT.md` is the engineering contract. `UI-SPEC.md` is the source of truth for the frontend. If they disagree, `UI-SPEC.md` wins for interface work. If anything else is unclear, ask before choosing. The product is New York only, with drive, walk, and bike. Public transit is out of scope.
 
 ## Stack
 
 - Backend: Python 3.12, FastAPI, Pydantic, pytest, mypy in strict mode
 - Frontend: React, Vite, TypeScript, mobile-first
-- Maps: Google Maps JavaScript API, Places autocomplete, Routes API (Compute Route Matrix)
+- Maps: Google Maps JavaScript API in the browser when `VITE_GOOGLE_MAPS_BROWSER_KEY` is set; Leaflet with OpenStreetMap tiles is the fallback. Places search and Routes API (Compute Route Matrix) stay on the backend
 - Storage: SQLite for accounts and the signed-in saved day; localStorage is a local cache
 - Travel times: `TRAVEL_PROVIDER=fake|google`. `fake` is the default, deterministic, and must run with no API keys.
 
@@ -20,14 +20,14 @@ backend/app/
   main.py       # wiring and dependency injection
 backend/tests/
 frontend/src/
-  components/  features/  api/  storage/
+  app/  compose/  review/  drive/  map/  sheet/  ui/  copy/  features/  api/  storage/
 ```
 
 ## Design rules
 
 - `domain/` imports nothing from FastAPI or Google.
 - The planner depends on a TravelTimeProvider protocol: `matrix(locations) -> seconds[origin][destination]`.
-- The server API key stays on the backend. The browser uses a separate key restricted by referrer.
+- The server API key stays on the backend. The browser Maps key is only for the in-app map and must be restricted by referrer.
 - Use type hints, SOLID principles, and small modules. No I/O in `domain/`.
 - Never commit keys. Provide `.env.example`.
 - Do not add anything listed as out of scope in `SPEC.md`.

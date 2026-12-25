@@ -4,6 +4,7 @@ import type {
   CalendarDay,
   DayRequest,
   MagicLinkResponse,
+  PlaceHit,
   Plan,
   ReplanRequest,
   ReplanResponse,
@@ -104,4 +105,20 @@ export function calendarStatus(): Promise<{ connected: boolean }> {
 export function loadCalendarEvents(date: string, timezone: string): Promise<CalendarDay> {
   const query = new URLSearchParams({ date, timezone });
   return request<CalendarDay>(`/api/calendar/events?${query.toString()}`);
+}
+
+export function searchPlaces(
+  query: string,
+  options: { near?: string; session?: string; signal?: AbortSignal } = {},
+): Promise<PlaceHit[]> {
+  const params = new URLSearchParams({ q: query });
+  if (options.near) {
+    params.set("near", options.near);
+  }
+  if (options.session) {
+    params.set("session", options.session);
+  }
+  return request<PlaceHit[]>(`/api/places/search?${params.toString()}`, {
+    signal: options.signal,
+  });
 }

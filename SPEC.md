@@ -1,24 +1,27 @@
-# Day planner v1: product plan and build spec
+# NYC Day: product plan and build spec
 
 Dec 23, 2026 · @Harshv
 
+The live interface is the map-first compose / review / drive sheet in `UI-SPEC.md`. Where this document still describes Day setup, Plan, and Now as separate screens, `UI-SPEC.md` and `README.md` win.
+
 ## Product plan
 
-Build a web app that puts your day in the best order, tells you when to leave, and replans when you fall behind.
+Build a New York web app that puts your day in the best order, tells you when to leave, and replans when you fall behind. Travel can be driving, walking, or biking.
 
-**Problem.** Calendars show appointments but not whether the day works once driving and errands are included.
+**Problem.** Calendars show appointments but not whether the day works once travel across the city and errands are included.
 
-**First user (assumption to confirm).** A mobile service worker who drives between several fixed appointments and fits errands around them.
+**First user (assumption to confirm).** Someone moving between several fixed appointments in New York who fits errands around them, on foot, by bike, or by car.
 
 ### In version 1
 
-- Enter a start point, fixed appointments and flexible errands
-- Get the best order, with drive times and a leave-by time for each stop
+- Enter a start point in New York, fixed appointments and flexible errands
+- Choose drive, walk, or bike
+- Get the best order, with travel times and a leave-by time for each stop
 - See what doesn’t fit and why
 - Replan from now with one tap
-- Open the next stop in Google Maps
+- Follow in-app guidance to the next stop
 
-**Not in version 1:** calendar sync, push alerts, live traffic, public transit, weather, multi-day planning, chat or voice input.
+**Not in version 1:** public transit, push alerts, live traffic, weather, multi-day planning, chat or voice input.
 
 Accounts, email/password sign-in, and a local SQLite database were added after the first planner build so a signed-in user can keep one saved day.
 
@@ -95,7 +98,7 @@ Times are ISO 8601 with an offset. `fixed_start` is required for fixed stops.
 2. Plan: timeline, numbered map pins, warnings and unscheduled stops.
 3. Now: next stop, leave-by time, Navigate, Done and Replan from now.
 
-Navigate link: `https://www.google.com/maps/dir/?api=1&destination={lat},{lng}&travelmode=driving`
+Guidance stays in the app and follows the selected travel mode.
 
 **Map cost.** Matrix requests bill per element (origins × destinations), so 10 locations is up to 100 elements. Traffic-aware routing falls in the Pro tier, with 5,000 free events a month against 10,000 for Essentials (Google billing page). Version 1 uses traffic-unaware requests and requests a matrix only when locations change.
 
@@ -111,7 +114,7 @@ Limits: at most 12 stops, of which at most 8 are flexible. Reject larger request
 - `start_at` is the later of `arrive_at` + buffer and the fixed start or window opening.
 - `end_at` = `start_at` + duration, and must not pass the window end or day end.
 - Before a fixed stop, `leave_by` = fixed start − buffer − drive time. Before a flexible stop, it is the planned departure.
-- If `return_to_start` is true, the drive home must finish by `end_time`.
+- If `return_to_start` is true, the plan includes the trip home. When `return_deadline` is true, that trip must finish by `end_time`.
 
 #### Search
 
@@ -120,7 +123,7 @@ Try every order of the flexible stops around the fixed ones, pruning invalid par
 1. Fewest must stops left out
 2. Fewest optional stops left out
 3. Earliest finish
-4. Least total driving
+4. Least total travel time
 5. Original input order, so results are repeatable
 
 ### Replan

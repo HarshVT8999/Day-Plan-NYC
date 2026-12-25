@@ -1,3 +1,5 @@
+import threading
+
 from fastapi.testclient import TestClient
 
 from app.db import DEMO_EMAIL, DEMO_PASSWORD
@@ -31,6 +33,32 @@ def test_register_login_and_me() -> None:
     )
     assert logged_in.status_code == 200
     assert client.get("/api/auth/me").json()["email"] == "harsh@example.com"
+
+
+def test_concurrent_registers_keep_separate_accounts() -> None:
+    application = create_app()
+    statuses: list[int] = []
+    lock = threading.Lock()
+
+    def register(index: int) -> None:
+        client = TestClient(application)
+        response = client.post(
+            "/api/auth/register",
+            json={"email": f"user{index}@example.com", "password": "password1"},
+        )
+        with lock:
+            statuses.append(response.status_code)
+        me = client.get("/api/auth/me")
+        with lock:
+            statuses.append(me.status_code)
+            assert me.json()["email"] == f"user{index}@example.com"
+
+    threads = [threading.Thread(target=register, args=(index,)) for index in range(8)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+    assert statuses == [200] * 16
 
 
 def test_demo_account_can_sign_in() -> None:
